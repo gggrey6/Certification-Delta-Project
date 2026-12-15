@@ -201,3 +201,55 @@ ggplot(occ8620, aes(x = HOURWAGE2, color = profcert_f, fill = profcert_f, weight
   theme(legend.position = "top")
 summary(model_full)
 ```
+
+#everything below this comment is relevant to our December 15th Check In (and a possible dataset at the industry level) 
+
+library(dplyr)
+cps_industry <- cps_00057 %>% filter(YEAR != 2009) #cps_industry is the name of the 11 years of data from 2015-2025 that I extracted from IPUMS I filtered out the year 2009 because I accidentally forgot to deselect it when taking it from IPUMS. 
+
+cps_industry <- cps_industry %>%
+  filter(HOURWAGE2 > 0 & HOURWAGE2 < 999.99) #I did this filter to ensure that everyone who was in the dataset was making an actual wage, 999.99 in IPUMS for this variable means N.I.U(Not in Universe)
+
+cps_industry <- cps_industry %>%
+  filter(AGE >= 20 & AGE <= 65) #I filtered to between 20-65 because I wanted to ensure that everyone was of working age (65 is a bit debatable but I can always refilter it if you think it's needed)
+
+library(dplyr)
+
+out <- cps_industry %>%  #The name "out" in this case has no significance, I was just trying some code out to see if anything would come into fruition and luckily it did
+  group_by(IND, OCC, SEX, PROFCERT) %>% #The variables are IND = Industry, OCC = Occupation, PROFCERT = Professional Certification 
+  summarise(n = n(), median_pay = median(EARNWEEK2)) #I used Earnweek2 because the variable earnweek is discontinued after April 2023, and earnweek2 replaces only earnweek values and continues on from April 2023
+
+out_wide <- out %>% #again, the name out_wide has no significance, just a random place_holder name
+  ungroup() %>%
+  filter(PROFCERT %in% c(1, 2)) %>% #I wanted to ensure that the only people in the dataset were those with or without a certification, not N.I.U
+  pivot_wider(names_from = PROFCERT,
+              values_from = c(n, median_pay)) %>%
+  drop_na() %>%
+  filter(n_1 >= 10, n_2 >= 10) %>%
+  mutate(gap = median_pay_2 - median_pay_1)
+
+out_wide$total_num_uncertified <- out_wide$n_1 #Renaming it to make life easier 
+out_wide <- out_wide %>% select(-n_1)
+out_wide$total_num_certified <- out_wide$n_2
+out_wide <- out_wide %>% select(-n_2)
+
+out_wide <- out_wide %>%
+  select(IND, OCC, SEX, total_num_uncertified, total_num_certified, median_pay_1, median_pay_2, gap)
+
+
+out_wide <- out_wide %>%
+  rename(uncertified_pay = median_pay_1,
+         certified_pay = median_pay_2)
+
+library(dplyr); library(tidyr); library(ggplot2)
+
+out_wide %>% #this was just a test, it's the graph you'll see in the 12/1/26 Presentation. 
+  filter(IND == 170, OCC == 6050) %>%
+  pivot_longer(c(uncertified_pay, certified_pay), names_to = "status", values_to = "pay") %>%
+  ggplot(aes(x = factor(SEX), y = pay, fill = status)) +
+  geom_col(position = "dodge") +
+  scale_x_discrete(labels = c("1" = "Men", "2" = "Women")) +
+  scale_fill_discrete(labels = c(certified_pay = "Certified",
+                                 uncertified_pay = "Not certified")) +
+  labs(x = "Crop production industry, miscellaneous agricultural workers",
+       y = "Median weekly pay", fill = NULL)
